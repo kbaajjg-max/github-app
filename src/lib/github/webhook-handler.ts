@@ -110,6 +110,7 @@ async function handleIssueLabeled(payload: GithubWebhookPayload) {
   }
 
   const repository = await upsertRepository(payload);
+  const issueMetadata = buildIssueMetadata(payload.issue);
   const bounty = await prisma.bounty.upsert({
     where: {
       repositoryId_issueNumber_labelName: {
@@ -122,11 +123,12 @@ async function handleIssueLabeled(payload: GithubWebhookPayload) {
       amount: parsed.amount,
       currency: parsed.currency,
       status: "OPEN",
+      ...issueMetadata,
     },
     create: {
       repositoryId: repository.id,
       issueNumber: payload.issue.number,
-      issueNodeId: payload.issue.node_id,
+      ...issueMetadata,
       labelName: parsed.raw,
       amount: parsed.amount,
       currency: parsed.currency,
@@ -154,6 +156,25 @@ async function handleIssueLabeled(payload: GithubWebhookPayload) {
   });
 
   return { bountyId: bounty.id };
+}
+
+function buildIssueMetadata(issue: GithubWebhookPayload["issue"]) {
+  return {
+    issueNodeId: issue?.node_id ?? null,
+    issueTitle: issue?.title ?? null,
+    issueUrl: issue?.html_url ?? null,
+    issueState: issue?.state ?? null,
+    issueExcerpt: buildIssueExcerpt(issue?.body),
+    issueCreatedAt: issue?.created_at ? new Date(issue.created_at) : null,
+    issueUpdatedAt: issue?.updated_at ? new Date(issue.updated_at) : null,
+  };
+}
+
+function buildIssueExcerpt(body: unknown) {
+  if (typeof body !== "string") return null;
+
+  const excerpt = body.replace(/\s+/g, " ").trim();
+  return excerpt ? excerpt.slice(0, 280) : null;
 }
 
 async function handlePullRequestClosed(payload: GithubWebhookPayload) {
